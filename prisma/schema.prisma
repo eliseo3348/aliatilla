@@ -1,0 +1,132 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum WorkspaceType {
+  PERSONAL
+  SHARED
+}
+
+enum TransactionType {
+  CONTRIBUTION
+  EXPENSE
+}
+
+enum SplitMode {
+  DEFAULT
+  CUSTOM
+}
+
+model User {
+  id          String   @id @default(cuid())
+  firebaseUid String   @unique @map("firebase_uid")
+  email       String   @unique
+  name        String?
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  workspaceMemberships WorkspaceMember[]
+  paidTransactions     Transaction[] @relation("PaidByUser")
+
+  @@map("users")
+}
+
+model Workspace {
+  id         String        @id @default(cuid())
+  name       String
+  type       WorkspaceType
+  archivedAt DateTime?     @map("archived_at")
+  createdAt  DateTime      @default(now()) @map("created_at")
+  updatedAt  DateTime      @updatedAt @map("updated_at")
+
+  members      WorkspaceMember[]
+  invites      WorkspaceInvite[]
+  funds        Fund[]
+  transactions Transaction[]
+  closures     MonthlyClosure[]
+
+  @@map("workspaces")
+}
+
+model WorkspaceMember {
+  id          String   @id @default(cuid())
+  workspaceId String   @map("workspace_id")
+  userId      String   @map("user_id")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@map("workspace_members")
+}
+
+model WorkspaceInvite {
+  id          String    @id @default(cuid())
+  workspaceId String    @map("workspace_id")
+  email       String
+  token       String    @unique
+  expiresAt   DateTime  @map("expires_at")
+  acceptedAt  DateTime? @map("accepted_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@map("workspace_invites")
+}
+
+model Fund {
+  id          String   @id @default(cuid())
+  workspaceId String   @map("workspace_id")
+  name        String
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  workspace          Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  contributions      Transaction[] @relation("FundContributions")
+  paidByFundExpenses Transaction[] @relation("PaidByFund")
+
+  @@map("funds")
+}
+
+model Transaction {
+  id           String          @id @default(cuid())
+  workspaceId  String         @map("workspace_id")
+  date         DateTime       @db.Date
+  type         TransactionType
+  amountInt    Int            @map("amount_int")
+  note         String?
+  paidByUserId String?         @map("paid_by_user_id")
+  paidByFundId String?         @map("paid_by_fund_id")
+  fundId       String?         @map("fund_id")
+  splitMode    SplitMode      @default(DEFAULT) @map("split_mode")
+  splitUserA   Int?            @map("split_user_a")
+  splitUserB   Int?            @map("split_user_b")
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+
+  workspace  Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  paidByUser User?     @relation("PaidByUser", fields: [paidByUserId], references: [id])
+  paidByFund Fund?     @relation("PaidByFund", fields: [paidByFundId], references: [id])
+  fund       Fund?     @relation("FundContributions", fields: [fundId], references: [id])
+
+  @@map("transactions")
+}
+
+model MonthlyClosure {
+  id           String   @id @default(cuid())
+  workspaceId  String   @map("workspace_id")
+  year         Int
+  month        Int
+  snapshotJson Json     @map("snapshot_json")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, year, month])
+  @@map("monthly_closures")
+}
